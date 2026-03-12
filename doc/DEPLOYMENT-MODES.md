@@ -118,3 +118,44 @@ This prevents lockout when a user migrates from long-running local trusted usage
 - implementation plan: `doc/plans/deployment-auth-mode-consolidation.md`
 - V1 contract: `doc/SPEC-implementation.md`
 - operator workflows: `doc/DEVELOPING.md` and `doc/CLI.md`
+
+## 11. OpenHands Self-Hosted Agents
+
+Paperclip supports running agents inside OpenHands Docker containers using the `openhands_local` adapter. This enables self-hosted AI agent execution with full communication parity to other local adapters.
+
+### Configuration
+
+Agents using the `openhands_local` adapter require Docker to be available on the host machine. Configuration options include:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `image` | string | `openhands/agent:latest` | Docker image to use |
+| `model` | string | `anthropic/claude-sonnet-4-20250514` | Model ID |
+| `workspaceDir` | string | - | Host directory to mount as `/workspace` |
+| `timeoutSec` | number | 600 | Run timeout in seconds |
+| `graceSec` | number | 30 | SIGTERM grace period |
+| `instructionsFilePath` | string | - | Path to markdown instructions file |
+| `env` | object | - | Additional environment variables |
+
+### Environment Variables
+
+The adapter injects the following environment variables into the container:
+
+- `PAPERCLIP_API_URL` - Paperclip API endpoint
+- `PAPERCLIP_API_KEY` - Agent's API key for authentication
+- `PAPERCLIP_AGENT_ID` - Agent UUID
+- `PAPERCLIP_COMPANY_ID` - Company UUID
+- `PAPERCLIP_RUN_ID` - Current heartbeat run ID
+- `PAPERCLIP_TASK_ID` - Task ID (if triggered by task)
+- `PAPERCLIP_WAKE_REASON` - Wake trigger source
+
+### Docker Compose
+
+For local development, use the provided Docker Compose configuration:
+
+```bash
+cd openhands
+docker-compose up -d
+```
+
+See `openhands/docker-compose.yml` for the full configuration.

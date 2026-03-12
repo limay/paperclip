@@ -204,7 +204,8 @@ PATCH /api/agents/{agentId}/instructions-path
 
 Rules:
 - Allowed for: the target agent itself, or an ancestor manager in that agent's reporting chain.
-- For `codex_local` and `claude_local`, default config key is `instructionsFilePath`.
+- For `codex_local`, `claude_local`, and `openhands_local`, default config key is `instructionsFilePath`.
+- For `openhands_local`, additional config keys include `image` (Docker image), `model` (model id), `workspaceDir` (host directory to mount), `timeoutSec`, and `graceSec`.
 - Relative paths are resolved against the target agent's `adapterConfig.cwd`; absolute paths are accepted as-is.
 - To clear the path, send `{ "path": null }`.
 - For adapters with a different key, provide it explicitly:
