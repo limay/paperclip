@@ -4,3 +4,5 @@ packages:
   - server
   - ui
   - cli
+  # OpenHands adapter (limay/paperclip-adapter-openhands-local); use workspace for local dev or "^0.1.0" when published
+  - ../paperclip-adapter-openhands-local

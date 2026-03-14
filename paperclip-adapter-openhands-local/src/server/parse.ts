@@ -77,7 +77,6 @@ export function extractMessage(event: OpenHandsEvent): string | null {
 }
 
 export function describeOpenHandsFailure(output: string): string | null {
-  // Look for common error patterns in output
   const lines = output.split("\n");
   for (const line of lines) {
     const trimmed = line.trim();

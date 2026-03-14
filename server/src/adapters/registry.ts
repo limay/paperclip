@@ -55,11 +55,11 @@ import {
   execute as openHandsExecute,
   testEnvironment as openHandsTestEnvironment,
   sessionCodec as openHandsSessionCodec,
-} from "@limay/adapter-openhands-local/server";
+} from "@limay/paperclip-adapter-openhands-local/server";
 import {
   agentConfigurationDoc as openHandsAgentConfigurationDoc,
   models as openHandsModels,
-} from "@limay/adapter-openhands-local";
+} from "@limay/paperclip-adapter-openhands-local";
 import { processAdapter } from "./process/index.js";
 import { httpAdapter } from "./http/index.js";
 

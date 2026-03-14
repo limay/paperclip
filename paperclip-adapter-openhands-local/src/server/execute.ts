@@ -1,4 +1,9 @@
-import type { AdapterExecutionContext, AdapterExecutionResult, AdapterTestEnvironmentResult } from "@paperclipai/adapter-utils";
+import type {
+  AdapterExecutionContext,
+  AdapterExecutionResult,
+  AdapterEnvironmentTestResult,
+  AdapterEnvironmentCheck,
+} from "@paperclipai/adapter-utils";
 import type { RunProcessResult } from "@paperclipai/adapter-utils/server-utils";
 import {
   asString,
@@ -33,23 +38,22 @@ async function buildOpenHandsRuntimeConfig(input: OpenHandsExecutionInput): Prom
 
   const image = asString(config.image, "openhands/agent:latest");
   const model = asString(config.model, "anthropic/claude-sonnet-4-20250514");
-  const workspaceDir = asString(config.workspaceDir, null);
+  const workspaceDirRaw = asString(config.workspaceDir, "");
+  const workspaceDir = workspaceDirRaw.trim() || null;
   const timeoutSec = asNumber(config.timeoutSec, 600);
   const graceSec = asNumber(config.graceSec, 30);
-  const instructionsFilePath = asString(config.instructionsFilePath, null);
+  const instructionsFilePathRaw = asString(config.instructionsFilePath, "");
+  const instructionsFilePath = instructionsFilePathRaw.trim() || null;
 
-  // Build the environment with Paperclip vars
   const env: Record<string, string> = { ...buildPaperclipEnv(agent) };
   env.PAPERCLIP_RUN_ID = runId;
 
-  // Add API key from auth token
   const envConfig = parseObject(config.env);
   const hasExplicitApiKey = typeof envConfig.PAPERCLIP_API_KEY === "string" && envConfig.PAPERCLIP_API_KEY.trim().length > 0;
   if (!hasExplicitApiKey && authToken) {
     env.PAPERCLIP_API_KEY = authToken;
   }
 
-  // Add task ID if present
   const taskId =
     (typeof context.taskId === "string" && context.taskId.trim().length > 0 && context.taskId.trim()) ||
     (typeof context.issueId === "string" && context.issueId.trim().length > 0 && context.issueId.trim()) ||
@@ -74,36 +78,19 @@ async function buildOpenHandsRuntimeConfig(input: OpenHandsExecutionInput): Prom
     ? context.issueIds.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
     : [];
 
-  if (taskId) {
-    env.PAPERCLIP_TASK_ID = taskId;
-  }
-  if (wakeReason) {
-    env.PAPERCLIP_WAKE_REASON = wakeReason;
-  }
-  if (wakeCommentId) {
-    env.PAPERCLIP_WAKE_COMMENT_ID = wakeCommentId;
-  }
-  if (approvalId) {
-    env.PAPERCLIP_APPROVAL_ID = approvalId;
-  }
-  if (approvalStatus) {
-    env.PAPERCLIP_APPROVAL_STATUS = approvalStatus;
-  }
-  if (linkedIssueIds.length > 0) {
-    env.PAPERCLIP_LINKED_ISSUE_IDS = linkedIssueIds.join(",");
-  }
+  if (taskId) env.PAPERCLIP_TASK_ID = taskId;
+  if (wakeReason) env.PAPERCLIP_WAKE_REASON = wakeReason;
+  if (wakeCommentId) env.PAPERCLIP_WAKE_COMMENT_ID = wakeCommentId;
+  if (approvalId) env.PAPERCLIP_APPROVAL_ID = approvalId;
+  if (approvalStatus) env.PAPERCLIP_APPROVAL_STATUS = approvalStatus;
+  if (linkedIssueIds.length > 0) env.PAPERCLIP_LINKED_ISSUE_IDS = linkedIssueIds.join(",");
 
-  // Add model configuration
   env.OPENHANDS_MODEL = model;
 
-  // Add custom environment variables from config
   for (const [key, value] of Object.entries(envConfig)) {
-    if (typeof value === "string") {
-      env[key] = value;
-    }
+    if (typeof value === "string") env[key] = value;
   }
 
-  // Verify workspace directory exists if specified
   if (workspaceDir) {
     await ensureAbsoluteDirectory(workspaceDir, { createIfMissing: false });
   }
@@ -121,44 +108,57 @@ async function buildOpenHandsRuntimeConfig(input: OpenHandsExecutionInput): Prom
 
 function buildDockerArgs(config: OpenHandsRuntimeConfig): string[] {
   const args = ["run", "--rm"];
-
-  // Add timeout
   args.push("--stop-timeout", String(config.graceSec));
-
-  // Add environment variables
   for (const [key, value] of Object.entries(config.env)) {
     args.push("-e", `${key}=${value}`);
   }
-
-  // Mount workspace if specified
   if (config.workspaceDir) {
     args.push("-v", `${config.workspaceDir}:/workspace`);
   }
-
-  // Add instructions file if specified
   if (config.instructionsFilePath) {
     args.push("-e", `OPENHANDS_INSTRUCTIONS_FILE=${config.instructionsFilePath}`);
   }
-
-  // Add the image
   args.push(config.image);
-
   return args;
 }
 
-export async function execute(
-  ctx: {
-    runId: string;
-    agent: AdapterExecutionContext["agent"];
-    config: Record<string, unknown>;
-    context: Record<string, unknown>;
-    runtime: { sessionId: string | null; sessionParams: Record<string, unknown> | null };
-  },
-  onLog: (stream: "stdout" | "stderr", chunk: string) => Promise<void>,
-  onMeta?: (meta: Record<string, unknown>) => Promise<void>,
-): Promise<AdapterExecutionResult> {
-  const { runId, agent, config, context, runtime } = ctx;
-  const authToken = (ctx as AdapterExecutionContext).authToken;
+function parseOpenHandsOutput(stdout: string, stderr: string): Record<string, unknown> {
+  const lines = stdout.split("\n").filter(Boolean);
+  const events: unknown[] = [];
+  for (const line of lines) {
+    try {
+      const parsed = JSON.parse(line);
+      events.push(parsed);
+    } catch {
+      // Not JSON, ignore
+    }
+  }
+  return { stdout, stderr, events };
+}
+
+function extractSummary(stdout: string, stderr: string): string {
+  const combined = stdout + "\n" + stderr;
+  const lines = combined.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
+    if (line.includes("completed") || line.includes("finished") || line.includes("success")) return line;
+  }
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
+    if (line.length > 0) return line;
+  }
+  return "";
+}
+
+function extractProvider(model: string): string {
+  if (model.startsWith("anthropic/")) return "anthropic";
+  if (model.startsWith("openai/")) return "openai";
+  if (model.startsWith("google/")) return "google";
+  return "unknown";
+}
+
+export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExecutionResult> {
+  const { runId, agent, config, context, onLog, onMeta, authToken } = ctx;
 
   const runtimeConfig = await buildOpenHandsRuntimeConfig({
     runId,
@@ -170,8 +170,6 @@ export async function execute(
 
   const { image, workspaceDir, env, timeoutSec, graceSec } = runtimeConfig;
   const dockerArgs = buildDockerArgs(runtimeConfig);
-
-  // Get the effective working directory
   const cwd = workspaceDir || process.cwd();
 
   if (onMeta) {
@@ -179,13 +177,12 @@ export async function execute(
       adapterType: "openhands_local",
       command: "docker",
       commandArgs: dockerArgs,
-      commandNotes: `Running OpenHands container with image: ${image}`,
+      commandNotes: [`Running OpenHands container with image: ${image}`],
       env: redactEnvForLogs(env),
       context,
     });
   }
 
-  // Run docker run command
   const proc = await runChildProcess(runId, "docker", dockerArgs, {
     cwd,
     env,
@@ -194,8 +191,6 @@ export async function execute(
     onLog,
   });
 
-  // Parse the output to extract relevant information
-  // OpenHands outputs JSON events that can be parsed
   const resultJson = parseOpenHandsOutput(proc.stdout, proc.stderr);
 
   if (proc.timedOut) {
@@ -220,95 +215,43 @@ export async function execute(
   };
 }
 
-function parseOpenHandsOutput(stdout: string, stderr: string): Record<string, unknown> {
-  // Try to parse JSON from stdout (OpenHands outputs JSON events)
-  const lines = stdout.split("\n").filter(Boolean);
-  const events: unknown[] = [];
-
-  for (const line of lines) {
-    try {
-      const parsed = JSON.parse(line);
-      events.push(parsed);
-    } catch {
-      // Not JSON, ignore
-    }
-  }
-
-  return {
-    stdout,
-    stderr,
-    events,
-  };
-}
-
-function extractSummary(stdout: string, stderr: string): string {
-  // Try to extract summary from OpenHands output
-  const combined = stdout + "\n" + stderr;
-  const lines = combined.split("\n");
-
-  // Look for common summary patterns
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i].trim();
-    if (line.includes("completed") || line.includes("finished") || line.includes("success")) {
-      return line;
-    }
-  }
-
-  // Return last non-empty line as fallback
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i].trim();
-    if (line.length > 0) {
-      return line;
-    }
-  }
-
-  return "";
-}
-
-function extractProvider(model: string): string {
-  if (model.startsWith("anthropic/")) return "anthropic";
-  if (model.startsWith("openai/")) return "openai";
-  if (model.startsWith("google/")) return "google";
-  return "unknown";
-}
-
-export async function testEnvironment(): Promise<AdapterTestEnvironmentResult> {
-  // Check if docker is available
-  const result: AdapterTestEnvironmentResult = {
-    ok: false,
-    message: "",
-  };
-
+export async function testEnvironment(ctx: {
+  companyId: string;
+  adapterType: string;
+  config: Record<string, unknown>;
+}): Promise<AdapterEnvironmentTestResult> {
+  const checks: AdapterEnvironmentCheck[] = [];
   try {
     const proc = await runChildProcess(
       "test-docker",
       "docker",
       ["--version"],
-      {
-        cwd: process.cwd(),
-        env: {},
-        timeoutSec: 10,
-        graceSec: 5,
-        onLog: async () => {},
-      },
+      { cwd: process.cwd(), env: {}, timeoutSec: 10, graceSec: 5, onLog: async () => {} },
     );
-
     if (proc.exitCode === 0) {
-      result.ok = true;
-      result.message = proc.stdout.trim();
+      checks.push({ code: "docker_available", level: "info", message: proc.stdout.trim() });
     } else {
-      result.message = "Docker is not available";
+      checks.push({ code: "docker_unavailable", level: "error", message: "Docker is not available" });
     }
   } catch (err) {
-    result.message = `Failed to run Docker: ${err instanceof Error ? err.message : String(err)}`;
+    checks.push({
+      code: "docker_error",
+      level: "error",
+      message: `Failed to run Docker: ${err instanceof Error ? err.message : String(err)}`,
+    });
   }
-
-  return result;
+  const status: AdapterEnvironmentTestResult["status"] = checks.some((c) => c.level === "error") ? "fail" : checks.some((c) => c.level === "warn") ? "warn" : "pass";
+  return {
+    adapterType: ctx.adapterType,
+    status,
+    checks,
+    testedAt: new Date().toISOString(),
+  };
 }
 
 export const sessionCodec = {
   deserialize(raw: unknown) {
-    return null; // No session persistence for now
+    return null;
   },
   serialize(params: Record<string, unknown> | null) {
     return null;
