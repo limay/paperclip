@@ -51,6 +51,15 @@ import {
 import {
   agentConfigurationDoc as piAgentConfigurationDoc,
 } from "@paperclipai/adapter-pi-local";
+import {
+  execute as openHandsExecute,
+  testEnvironment as openHandsTestEnvironment,
+  sessionCodec as openHandsSessionCodec,
+} from "@limay/paperclip-adapter-openhands-local/server";
+import {
+  agentConfigurationDoc as openHandsAgentConfigurationDoc,
+  models as openHandsModels,
+} from "@limay/paperclip-adapter-openhands-local";
 import { processAdapter } from "./process/index.js";
 import { httpAdapter } from "./http/index.js";
 
@@ -127,6 +136,16 @@ const piLocalAdapter: ServerAdapterModule = {
   agentConfigurationDoc: piAgentConfigurationDoc,
 };
 
+const openHandsLocalAdapter: ServerAdapterModule = {
+  type: "openhands_local",
+  execute: openHandsExecute,
+  testEnvironment: openHandsTestEnvironment,
+  sessionCodec: openHandsSessionCodec,
+  models: openHandsModels,
+  supportsLocalAgentJwt: true,
+  agentConfigurationDoc: openHandsAgentConfigurationDoc,
+};
+
 const adaptersByType = new Map<string, ServerAdapterModule>(
   [
     claudeLocalAdapter,
@@ -135,6 +154,7 @@ const adaptersByType = new Map<string, ServerAdapterModule>(
     piLocalAdapter,
     cursorLocalAdapter,
     geminiLocalAdapter,
+    openHandsLocalAdapter,
     openclawGatewayAdapter,
     processAdapter,
     httpAdapter,

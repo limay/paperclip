@@ -1,0 +1,61 @@
+# Docker Compose for running OpenHands as a self-hosted agent
+# This allows Paperclip agents to run inside OpenHands Docker containers
+#
+# Usage:
+#   docker-compose up -d
+#
+# The OpenHands container will be configured to communicate with Paperclip API
+# via environment variables passed at runtime.
+
+services:
+  openhands-agent:
+    image: openhands/agent:latest
+    # Override the default command to run in headless mode for API-driven execution
+    command: ["--headless"]
+    environment:
+      # Paperclip API configuration - these will be injected by Paperclip at runtime
+      # PAPERCLIP_API_URL: http://host.docker.internal:3100
+      # PAPERCLIP_API_KEY: <agent-api-key>
+      # PAPERCLIP_AGENT_ID: <agent-uuid>
+      # PAPERCLIP_COMPANY_ID: <company-uuid>
+      # PAPERCLIP_RUN_ID: <run-uuid>
+      # PAPERCLIP_TASK_ID: <task-uuid>
+      # PAPERCLIP_WAKE_REASON: <timer|assignment|on_demand|automation>
+      
+      # Model configuration (can be overridden)
+      # OPENHANDS_MODEL: anthropic/claude-sonnet-4-20250514
+      
+      # LLM API keys (if not using default)
+      # ANTHROPIC_API_KEY: <anthropic-key>
+      # OPENAI_API_KEY: <openai-key>
+    volumes:
+      # Mount workspace directory for file access
+      # - ./workspace:/workspace
+      # 
+      # For more workspace isolation, consider using named volumes:
+      # - openhands-workspace:/workspace
+    # Network configuration to reach Paperclip API
+    # The container needs to reach the Paperclip server
+    extra_hosts:
+      # Allows container to reach host's localhost services
+      - "host.docker.internal:host-gateway"
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 2G
+    # Restart policy
+    restart: unless-stopped
+    # Health check
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+# Named volumes for workspace isolation
+volumes:
+  openhands-workspace:
